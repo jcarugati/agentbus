@@ -21,9 +21,11 @@
 #
 # Everything goes in one scratch folder: the install (install.sh), the data
 # folder (its own AGENTBUS_HOME, never yours), the project folder and the
-# logs. Homebrew installs where Homebrew does, and the install stays. The check
-# stops what it started and checks that nothing of it still runs. It needs sh,
-# curl and tar; --real also needs claude on PATH.
+# logs. Homebrew installs where Homebrew does, and the install stays. Stand-ins
+# for codex, agy and opencode come first on up's PATH, so no agent but claude
+# is ever run; without --real, up and its agents also get a HOME of their own
+# in the scratch folder. The check stops what it started and checks that
+# nothing of it still runs. It needs sh, curl and tar; --real also needs claude.
 #
 # The steps, each needing the one before:
 #   install   AgentBus is installed and prints its version (AGENTBUS_VERSION's, when set)
@@ -54,7 +56,7 @@ for a do
     --keep) keep=yes ;;
     --vm) vm=agentbus-dev; continue ;;
     --vm=*) vm=${a#--vm=}; continue ;;
-    -h | --help) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) say "launch-check: unknown flag $a (see --help)" >&2; exit 2 ;;
   esac
   set -- "$@" "$a"
@@ -73,6 +75,10 @@ if [ -n "$vm" ]; then
     "AGENTBUS_VERSION=${AGENTBUS_VERSION:-}" \
     "AGENTBUS_RELEASE_URL=${AGENTBUS_RELEASE_URL:-}" \
     sh -s -- "$@" < "$0"
+fi
+if [ "$install" = brew ] && [ "$(uname -s)" != Darwin ]; then
+  say "launch-check: --brew is macOS only" >&2
+  exit 2
 fi
 # limactl passes unset settings as empty ones; install.sh reads empty as unset
 # except for these two.
@@ -101,11 +107,11 @@ why=
 # api METHOD PATH [BODY]: one call with up's token. Sets code and resp.
 api() {
   if [ $# -ge 3 ]; then
-    code=$(curl -sS -o "$tmp/resp" -w '%{http_code}' -X "$1" -H @"$tmp/auth" \
-      -H 'Content-Type: application/json' -H 'If-Match: *' --data-binary "$3" "$base$2" 2>>"$tmp/curl.log") || code=000
+    set -- -X "$1" "$base$2" -H 'Content-Type: application/json' -H 'If-Match: *' --data-binary "$3"
   else
-    code=$(curl -sS -o "$tmp/resp" -w '%{http_code}' -X "$1" -H @"$tmp/auth" "$base$2" 2>>"$tmp/curl.log") || code=000
+    set -- -X "$1" "$base$2"
   fi
+  code=$(curl -q -sS --noproxy '*' -o "$tmp/resp" -w '%{http_code}' -H @"$tmp/auth" "$@" 2>>"$tmp/curl.log") || code=000
   resp=$(cat "$tmp/resp" 2>/dev/null)
 }
 
@@ -129,7 +135,7 @@ new_workspace() {
   why=
   rm -f "$tmp/events"
   mkfifo "$tmp/events" || { why="no fifo for the event stream"; return 1; }
-  curl -sN --noproxy '*' --max-time 75 -H @"$tmp/auth" "$base/api/v0/events" > "$tmp/events" 2>>"$tmp/curl.log" &
+  curl -q -sN --noproxy '*' --max-time 75 -H @"$tmp/auth" "$base/api/v0/events" > "$tmp/events" 2>>"$tmp/curl.log" &
   streampid=$!
   exec 3< "$tmp/events"
   new_workspace_wait "$1"
@@ -209,7 +215,7 @@ run_turn() {
 #                             --mcp-config file names, with the token in that
 #                             file, and fails when it cannot
 write_fake() {
-  cat > "$fake/claude" <<'FAKE'
+  if ! cat > "$fake/claude" <<'FAKE'
 #!/bin/sh
 case "${1:-}" in
   --version) echo "2.1.332 (Claude Code)"; exit 0 ;;
@@ -255,7 +261,7 @@ case "$prompt" in
     # -f: an HTTP error from the tool server fails the review. The reply
     # must be a JSON-RPC result with content, and not a tool error: a body
     # of any other shape (an error page, a JSON-RPC error) fails it too.
-    r=$(printf '%s\n' "$h" | curl -fsS --noproxy '*' --max-time 30 -H @- -H 'Content-Type: application/json' --data-binary \
+    r=$(printf '%s\n' "$h" | curl -q -fsS --noproxy '*' --max-time 30 -H @- -H 'Content-Type: application/json' --data-binary \
       "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"call_api\",\"arguments\":{\"method\":\"GET\",\"path\":\"/api/v0/turns/$t/diff\"}}}" "$url") ||
       { echo "call_api GET /api/v0/turns/$t/diff failed: the tool server answered with an HTTP error" >&2; exit 1; }
     # Read with every blank taken out, so spacing cannot hide a tool error,
@@ -270,7 +276,17 @@ case "$prompt" in
   *) result "nothing to do" ;;
 esac
 FAKE
+  then return 1; fi
   chmod 755 "$fake/claude"
+}
+
+# write_standins: the other agents up looks for, logged in nowhere, so a real
+# install further on PATH is never run (agy usage, codex login status), with
+# --real too.
+write_standins() {
+  for t in codex agy opencode; do
+    printf '#!/bin/sh\nexit 1\n' > "$fake/$t" && chmod 755 "$fake/$t" || return 1
+  done
 }
 
 step_install() {
@@ -304,12 +320,16 @@ step_install() {
 step_up() {
   # A port nothing answers on.
   port=$((20000 + $$ % 20000))
-  while curl -s -o /dev/null "http://127.0.0.1:$port/"; do port=$((port + 1)); done
+  while curl -q -s --noproxy '*' -o /dev/null "http://127.0.0.1:$port/"; do port=$((port + 1)); done
   base="http://127.0.0.1:$port"
-  path=$PATH
+  write_standins || { why="could not write the stand-ins in $fake"; return 1; }
+  path="$fake:$PATH"
   if [ "$real" = no ]; then
-    write_fake
-    path="$fake:$PATH"
+    write_fake || { why="could not write the fake claude in $fake"; return 1; }
+    # Let the CLIs use their defaults under the scratch home.
+    unset CURL_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME CODEX_HOME CLAUDE_CONFIG_DIR
+    export HOME="$tmp/home"
+    mkdir -p "$HOME" || { why="could not create $HOME"; return 1; }
   fi
   # Without ANTHROPIC_BASE_URL: an agent's session that runs this check sets
   # it to its own gateway, and agentbus then refuses every claude turn.

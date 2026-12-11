@@ -23,9 +23,8 @@ import (
 const toolsScript = `printf '%s\n' "$@" > "$D/args"; env > "$D/env"; ` +
 	`q_=; for a_ do [ "$q_" = --add-dir ] && cp "$a_/.agents/mcp_config.json" "$D/tools"; q_=$a_; done`
 
-// toolsEngine is an engine whose turns run toolsScript with D set, in the
-// runner's environment, which holds the variables a turn once got and a main
-// token the person exported.
+// toolsEngine runs toolsScript with a simulated runner environment, including
+// a main token that must not reach the turn.
 func toolsEngine(t *testing.T, d string, walls *[]Wall) (*Engine, string) {
 	t.Helper()
 	return toolsEnginePolicy(t, d, walls, "")
@@ -34,11 +33,6 @@ func toolsEngine(t *testing.T, d string, walls *[]Wall) (*Engine, string) {
 // toolsEnginePolicy is toolsEngine with policy as the settings' policy file.
 func toolsEnginePolicy(t *testing.T, d string, walls *[]Wall, policy string) (*Engine, string) {
 	t.Helper()
-	t.Setenv("AGENTBUS_TOKEN", "abr_the_main_token")
-	t.Setenv("AGENTBUS_URL", "http://127.0.0.1:2")
-	t.Setenv("AGENTBUS_ASKED_BY_SESSION", "old")
-	t.Setenv("AGENTBUS_VERSION", "0.6.12")
-	t.Setenv("AGENTBUS_SOMETHING_ELSE", "set")
 	// The harnesses' configs come from an empty home, so the developer's
 	// own (a codex shell policy, a server named agentbus) cannot change
 	// what the turn gets.
@@ -62,7 +56,12 @@ func toolsEnginePolicy(t *testing.T, d string, walls *[]Wall, policy string) (*E
 	var mu sync.Mutex
 	e, err := New(Config{Store: st, BaseURL: "http://127.0.0.1:1", Settings: settings.NewFiles(filepath.Dir(path)),
 		Wire: func(string, string, Access) (Launch, error) {
-			return Launch{Path: agent, Env: append(os.Environ(), "D="+d)}, nil
+			// The fake writes its environment to disk. Supply only the fixtures.
+			return Launch{Path: agent, Env: []string{
+				"PATH=" + os.Getenv("PATH"), "HOME=" + home, "D=" + d,
+				"AGENTBUS_TOKEN=abr_the_main_token", "AGENTBUS_URL=http://127.0.0.1:2",
+				"AGENTBUS_ASKED_BY_SESSION=old", "AGENTBUS_VERSION=0.6.12", "AGENTBUS_SOMETHING_ELSE=set",
+			}}, nil
 		},
 		Wall: func(w Wall, argv []string) ([]string, string, error) {
 			mu.Lock()

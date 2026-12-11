@@ -9,9 +9,9 @@ builds everything the release publishes: the cockpit, the tools bundles, and gor
 publishing skipped. It holds no secret. `publish` holds the two tokens and has no checkout. It
 uploads the build's files with `gh` and runs nothing from them.
 
-`build` runs the cockpit's `npm` install scripts, and the cockpit goes into the binary. Nothing
-checks the cockpit's build beyond its own lockfile. A bad cockpit dependency would ship in the
-release, though it never sees a token.
+`build` runs the cockpit's own build script (`npm ci --ignore-scripts`, then `npm run build`), and
+the cockpit goes into the binary. Nothing checks the cockpit's build beyond its own lockfile. A
+bad cockpit dependency would ship in the release, though it never sees a token.
 
 ## Make a release
 

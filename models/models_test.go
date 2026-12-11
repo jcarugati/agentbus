@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -82,6 +83,77 @@ func TestErrorsAreFixedWords(t *testing.T) {
 	}
 	if _, err := OpenRouter(context.Background(), http.DefaultClient, "http://127.0.0.1:1", fakeKey); !errors.Is(err, ErrUnreachable) {
 		t.Fatalf("unreachable: %v", err)
+	}
+}
+
+// A redirect to another origin (here another port) is refused, so no key
+// header reaches it, and the caller's client is left as it was. A redirect
+// within the origin is followed.
+func TestRedirectKeepsKeysInOrigin(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected cross-origin request to %s", r.URL.Path)
+	}))
+	t.Cleanup(other.Close)
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/same/v1/models":
+			http.Redirect(w, r, "/v1/models", http.StatusFound)
+		case "/v1/models":
+			w.Write([]byte(`{"data":[{"id":"m1"}]}`))
+		case "/anthropic/v1/models":
+			http.Redirect(w, r, other.URL+r.URL.RequestURI(), http.StatusTemporaryRedirect)
+		default:
+			http.Redirect(w, r, other.URL+r.URL.RequestURI(), http.StatusFound)
+		}
+	}))
+	t.Cleanup(first.Close)
+	c := first.Client()
+	for name, list := range map[string]func(context.Context, *http.Client, string, string) ([]Model, error){
+		"openrouter": OpenRouter, "anthropic": Anthropic, "openai": OpenAI, "gemini": Gemini,
+	} {
+		if _, err := list(context.Background(), c, first.URL+"/"+name, fakeKey); !errors.Is(err, ErrUnreachable) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if c.CheckRedirect != nil {
+		t.Fatal("the caller's client was changed")
+	}
+	if ms, err := OpenAI(context.Background(), c, first.URL+"/same", fakeKey); err != nil || ids(ms) != "m1" {
+		t.Fatalf("same origin: %s %v", ids(ms), err)
+	}
+}
+
+// One origin is one scheme, host and port, whatever their case and whether
+// the default port is written.
+func TestOrigin(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		same bool
+	}{
+		{"https://api.example/v1/models", "https://api.example:443/v1/models?after_id=x", true},
+		{"https://api.example/v1/models", "HTTPS://API.Example/v1", true},
+		{"http://127.0.0.1/a", "http://127.0.0.1:80/b", true},
+		{"https://[::1]/a", "https://[::1]:443/b", true},
+		{"https://[FE80::1%25eth0]/a", "https://[fe80::1%25eth0]:443/b", true},
+		{"https://[fe80::1%25eth0]/a", "https://[fe80::1%25ETH0]/a", false},
+		{"https://api.example/a", "https://ap\u0130.example/a", false},
+		{"https://api.example/a", "http://api.example/a", false},
+		{"https://api.example/a", "https://api.example:8443/a", false},
+		{"https://api.example/a", "https://api.example.evil/a", false},
+		{"https://api.example/a", "https://sub.api.example/a", false},
+		{"http://127.0.0.1:1/a", "http://127.0.0.1:2/a", false},
+	} {
+		a, err := url.Parse(c.a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := url.Parse(c.b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := origin(a) == origin(b); got != c.same {
+			t.Errorf("%s and %s: same origin %v, want %v", c.a, c.b, got, c.same)
+		}
 	}
 }
 

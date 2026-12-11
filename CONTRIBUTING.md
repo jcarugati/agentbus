@@ -6,6 +6,16 @@ its own copy of your folder.
 
 Read `DESIGN_PRINCIPLES.md` before you design a change. Reviews check against it.
 
+## Safety and isolation
+
+Build and test only a checkout you trust. Go may fetch modules. Tests in `cmd/agentbus` use a
+scratch home, filter the environment and shadow installed agents. The live OpenCode test requires
+`AGENTBUS_TEST_LIVE_OPENCODE=1`. Other tests can read your environment and Git settings.
+
+For untrusted changes, use a disposable VM without credentials, forwarded agents or host mounts.
+For Lima, create `agentbus-dev` with `mounts: []`, start it and use `--vm` for the launch check.
+Copy local artifacts into the VM and use their guest paths.
+
 ## Build and run it
 
 You need Go 1.27.1 or later, and `claude`, `codex`, `agy` or `opencode` installed to run a real turn.
@@ -14,7 +24,7 @@ You need Go 1.27.1 or later, and `claude`, `codex`, `agy` or `opencode` installe
 go build ./cmd/agentbus && ./agentbus version
 ```
 
-Start it:
+Start it with your account and home. `up` can probe installed agent CLIs:
 
 ```sh
 ./agentbus up -open
@@ -23,6 +33,10 @@ Start it:
 A source build has no cockpit until you pack one (`tools/pack-cockpit.sh TAG` or
 `tools/pack-cockpit.sh --from DIR`, then `go build`). Without that, `up` prints how to get a
 release and serves the API; `-open` does not open a UI.
+
+To pin the cockpit, pass a full commit ID instead of `TAG` or set `COCKPIT_COMMIT` to verify a
+release tag. `npm ci` skips install scripts unless `COCKPIT_ALLOW_SCRIPTS=1`. The build still
+runs the fetched code with access to your environment and `~/.npmrc`.
 
 The Quickstart in [README.md](README.md) walks a first run from nothing to two vendors talking
 about the same work.
@@ -53,8 +67,12 @@ first session through the public API: a Copy turn, a Sandbox turn under a rule t
 edits, a review of the Copy turn by a second agent, and an Apply. It prints one PASS or FAIL line
 per step and exits 0 only when every step passed.
 
+By default the check runs `install.sh` from GitHub `main` and a release binary with your
+environment. Without `--real`, `agentbus up` gets a scratch `HOME`. In both modes the check
+shadows other agent CLIs; `--real` uses your Claude login. See below for a local build.
+
 ```sh
-sh tools/launch-check.sh            # install.sh, from the latest GitHub release
+sh tools/launch-check.sh            # install.sh from main, latest GitHub release
 sh tools/launch-check.sh --brew     # Homebrew (staysup/tap), on macOS
 sh tools/launch-check.sh --vm       # the same, inside the running Lima VM agentbus-dev
 sh tools/launch-check.sh --real     # real agents: claude on your Claude subscription

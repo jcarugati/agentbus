@@ -123,7 +123,7 @@ func get(ctx context.Context, c *http.Client, u string, set func(http.Header), v
 	}
 	req.Header.Set("Accept", "application/json")
 	set(req.Header)
-	resp, err := c.Do(req)
+	resp, err := sameOrigin(c).Do(req)
 	if err != nil {
 		return ErrUnreachable
 	}
@@ -139,6 +139,46 @@ func get(ctx context.Context, c *http.Client, u string, set func(http.Header), v
 		return ErrUnreadable
 	}
 	return nil
+}
+
+// Go's default redirect policy can forward vendor key headers to another
+// origin. Restrict this request without changing the caller's client.
+func sameOrigin(c *http.Client) *http.Client {
+	cc := *c
+	cc.CheckRedirect = func(r *http.Request, via []*http.Request) error {
+		if origin(r.URL) != origin(via[0].URL) {
+			return http.ErrUseLastResponse
+		}
+		if c.CheckRedirect != nil {
+			return c.CheckRedirect(r, via)
+		}
+		if len(via) >= 10 { // Go's own limit, when c has no policy of its own
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}
+	return &cc
+}
+
+type modelOrigin struct{ scheme, host, zone, port string }
+
+// Fold only ASCII, not Unicode lookalikes or case-sensitive IPv6 zones.
+func origin(u *url.URL) modelOrigin {
+	scheme, port := asciiLower(u.Scheme), u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[scheme]
+	}
+	host, zone, _ := strings.Cut(u.Hostname(), "%")
+	return modelOrigin{scheme, asciiLower(host), zone, port}
+}
+
+func asciiLower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s)
 }
 
 // OpenRouter lists OpenRouter's models, base such as

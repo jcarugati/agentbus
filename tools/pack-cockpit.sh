@@ -3,11 +3,17 @@
 # cockpit/cockpit.go embeds, with the cockpit's `npm run build` output.
 #
 #   tools/pack-cockpit.sh v0.5.4        build the cockpit at that tag (a release: goreleaser runs this)
+#   tools/pack-cockpit.sh COMMIT        build it at that commit: its full 40-character id
 #   tools/pack-cockpit.sh --from DIR    copy DIR, a cockpit's dist folder you built yourself
 #
-# The tag build clones COCKPIT_REPO (default the public repository; a local
-# checkout's path works too) into a temporary folder, runs npm ci and npm run
-# build there, and copies dist. It needs git and Node.js 20.19+ or 22.12+.
+# Fetch from COCKPIT_REPO (a URL or local checkout), then run npm ci and
+# npm run build with your environment. Only build code you trust.
+# Requires git and Node.js 20.19+ or 22.12+.
+#
+#   COCKPIT_COMMIT=ID       the commit the tag must be: any other fails the build
+#   COCKPIT_ALLOW_SCRIPTS=1 let npm ci run the dependencies' install scripts;
+#                           without it npm ci runs with --ignore-scripts
+#
 # Git ignores everything in cockpit/dist but .keep, so a packed tree is
 # still clean.
 set -eu
@@ -17,8 +23,14 @@ out="$root/cockpit/dist"
 repo=${COCKPIT_REPO:-https://github.com/StaysUp/agentbus-cockpit.git}
 
 usage() {
-	echo "usage: tools/pack-cockpit.sh TAG | --from DIR" >&2
+	echo "usage: tools/pack-cockpit.sh TAG | COMMIT | --from DIR" >&2
 	exit 2
+}
+
+# is_commit: $1 is a full commit id, 40 lowercase hex digits.
+is_commit() {
+	[ ${#1} -eq 40 ] || return 1
+	case "$1" in *[!0-9a-f]*) return 1 ;; esac
 }
 
 [ $# -ge 1 ] || usage
@@ -33,11 +45,36 @@ case "$1" in
 	;;
 *)
 	[ $# -eq 1 ] || usage
+	# A local checkout's path, made absolute: the fetch below runs elsewhere.
+	if [ -d "$repo" ]; then repo=$(cd "$repo" && pwd); fi
 	tmp=$(mktemp -d "${TMPDIR:-/tmp}/agentbus-cockpit.XXXXXX")
 	trap 'rm -rf "$tmp"' EXIT
-	echo "pack-cockpit: building the cockpit at $1 from $repo"
-	git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$1" "$repo" "$tmp/cockpit"
-	(cd "$tmp/cockpit" && npm ci --no-audit --no-fund && npm run build)
+	# Git works on $tmp/cockpit only, whatever repository the caller is in.
+	unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+	# A direct fetch of refs/tags/X can fall back to a branch named refs/tags/X.
+	pin=${COCKPIT_COMMIT:-}
+	if is_commit "$1"; then
+		oid=$1
+		[ -z "$pin" ] || [ "$pin" = "$oid" ] || { echo "pack-cockpit: conflicting pins" >&2; exit 1; }
+		pin=$oid
+	else
+		tag=refs/tags/$1
+		git check-ref-format "$tag" || usage
+		oid=$(git ls-remote --refs --tags -- "$repo" "$tag" | awk -v tag="$tag" '$2 == tag { print $1 }')
+		is_commit "$oid" || { echo "pack-cockpit: cannot resolve $tag" >&2; exit 1; }
+	fi
+	git -c init.defaultBranch=main init --quiet "$tmp/cockpit"
+	git -C "$tmp/cockpit" fetch --quiet --depth 1 --no-tags -- "$repo" "$oid"
+	head=$(git -C "$tmp/cockpit" rev-parse --verify "$oid^{commit}")
+	if [ -n "$pin" ] && [ "$head" != "$pin" ]; then
+		echo "pack-cockpit: commit $head does not match the pin" >&2
+		exit 1
+	fi
+	git -C "$tmp/cockpit" checkout --quiet --detach "$head"
+	echo "pack-cockpit: commit $head"
+	ignore=true
+	if [ "${COCKPIT_ALLOW_SCRIPTS:-}" = 1 ]; then ignore=false; fi
+	(cd "$tmp/cockpit" && npm ci --ignore-scripts="$ignore" --no-audit --no-fund && npm run build)
 	src="$tmp/cockpit/dist"
 	;;
 esac

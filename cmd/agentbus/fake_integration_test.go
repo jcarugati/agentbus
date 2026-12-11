@@ -77,7 +77,18 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "the guard's child reached the tests")
 		os.Exit(4)
 	}
-	os.Exit(m.Run())
+	// The tests build agentbus with go (agentbusBinary): go keeps the
+	// cache paths, not the developer's Go configuration, when HOME moves.
+	goEnv := map[string]string{}
+	if out, err := exec.Command("go", "env", "-json", "GOPATH", "GOMODCACHE", "GOCACHE").Output(); err == nil {
+		json.Unmarshal(out, &goEnv)
+	}
+	for k, v := range goEnv {
+		if v != "" {
+			os.Setenv(k, v)
+		}
+	}
+	os.Exit(runIsolated(m))
 }
 
 // guardChildEnv marks the child TestFakeAgentWithNoInstructionsFailsFast
