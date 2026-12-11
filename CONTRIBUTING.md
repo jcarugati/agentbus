@@ -46,6 +46,31 @@ test with `-race`, and the build. Tests that start a child process or wait on re
 `integration` build tag and run only in the gate. Put a new test of that kind in a
 `*_integration_test.go` file.
 
+## Safety and isolation
+
+What each command reaches:
+
+| Command | Runs | Your accounts |
+|---|---|---|
+| `go build`, `make test`, `make gate` | this checkout (Go may fetch modules) | none |
+| `tools/pack-cockpit.sh TAG` | the cockpit's code from GitHub and its npm packages | none |
+| `tools/launch-check.sh` | install.sh and the release from GitHub | none |
+| `tools/launch-check.sh --real` | the same | Claude Code's login |
+
+The tests run with a `HOME` of their own and stand-ins for any `claude`, `codex`, `agy` or
+`opencode` you have installed, so they never ask a real agent about your accounts. The one test
+that runs a real `opencode` runs only with `AGENTBUS_TEST_LIVE_OPENCODE=1`.
+
+Without `--real`, the launch check also runs `agentbus up` in a `HOME` of its own. To keep it off
+the network, point it at your own build (below: `AGENTBUS_INSTALL_SH` and
+`AGENTBUS_RELEASE_URL`). To keep it off your machine, run it in a Lima VM that mounts nothing of
+yours (`limactl create --name agentbus-dev --set '.mounts = []' template://default`, then
+`--vm`); copy a local build in with `limactl copy` and name its paths inside the VM.
+
+`tools/pack-cockpit.sh` runs `npm ci --ignore-scripts`; `COCKPIT_ALLOW_SCRIPTS=1` lets the
+packages' install scripts run. Pin the cockpit with `COCKPIT_COMMIT=<40-character id>` beside a
+tag, or pass the commit id itself, or build it yourself and use `--from DIR`.
+
 ## Launch check
 
 `tools/launch-check.sh` installs AgentBus as a person would, starts `agentbus up`, and drives a

@@ -62,6 +62,37 @@ entry, and run the tests: `api/docs_test.go` checks that `/docs` serves the file
 - Source: https://go.googlesource.com/text
 - License: BSD 3-Clause, Copyright 2009 The Go Authors.
 
+### modernc.org/sqlite v1.60.1
+
+- What: the SQLite database, in Go with no cgo, under the record (`store/`), the job queue
+  (`queue/`) and the settings (`settings/db.go`), through `database/sql` as driver `sqlite`.
+- Source: https://gitlab.com/cznic/sqlite
+- License: BSD 3-Clause, Copyright (c) 2017 The Sqlite Authors. SQLite itself, which it is
+  translated from, is in the public domain.
+- It brings, also in the binary: `modernc.org/libc` (BSD 3-Clause; parts derived from musl, MIT),
+  `modernc.org/mathutil` and `modernc.org/memory` (BSD 3-Clause), and through them
+  `github.com/remyoudompheng/bigfft` (BSD 3-Clause), `github.com/google/uuid` (BSD 3-Clause),
+  `github.com/dustin/go-humanize`, `github.com/mattn/go-isatty` and `github.com/ncruces/go-strftime`
+  (MIT).
+
+### klauspost/compress v1.18.0
+
+- What: decodes zstd request bodies (`Content-Encoding: zstd`, as codex sends them) in the gateway
+  (`gateway/gateway.go`, its `zstd` package only).
+- Source: https://github.com/klauspost/compress
+- License: BSD 3-Clause, Copyright (c) 2012 The Go Authors and (c) 2019 Klaus Post. Its `zstd`
+  carries `zstd/internal/xxhash`, MIT, Copyright (c) 2016 Caleb Spare. Its Apache 2.0 part
+  (`gzhttp`) is not used.
+
+## Used only by tests
+
+### gopkg.in/yaml.v3 v3.0.1
+
+- What: reads the release workflow in `tools/releasecheck/workflow_test.go`. AgentBus's own code
+  imports it nowhere else.
+- Source: https://github.com/go-yaml/yaml
+- License: MIT and Apache 2.0 (its `LICENSE` and `NOTICE`).
+
 ## Shipped beside the binary
 
 Not in the binary. The release tarball and the Homebrew formula carry them in

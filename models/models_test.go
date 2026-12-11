@@ -85,6 +85,48 @@ func TestErrorsAreFixedWords(t *testing.T) {
 	}
 }
 
+// A redirect to another origin (here another port) is refused, so no key
+// header reaches it, and the caller's client is left as it was. A redirect
+// within the origin is followed.
+func TestRedirectKeepsKeysInOrigin(t *testing.T) {
+	var leaked []string
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leaked = append(leaked, r.URL.Path+" auth="+r.Header.Get("Authorization")+" x-api-key="+r.Header.Get("X-Api-Key")+" x-goog-api-key="+r.Header.Get("X-Goog-Api-Key"))
+		w.Write([]byte(`{"data":[],"models":[]}`))
+	}))
+	t.Cleanup(other.Close)
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/same/v1/models":
+			http.Redirect(w, r, "/v1/models", http.StatusFound)
+		case "/v1/models":
+			w.Write([]byte(`{"data":[{"id":"m1"}]}`))
+		case "/anthropic/v1/models":
+			http.Redirect(w, r, other.URL+r.URL.RequestURI(), http.StatusTemporaryRedirect)
+		default:
+			http.Redirect(w, r, other.URL+r.URL.RequestURI(), http.StatusFound)
+		}
+	}))
+	t.Cleanup(first.Close)
+	c := first.Client()
+	for name, list := range map[string]func(context.Context, *http.Client, string, string) ([]Model, error){
+		"openrouter": OpenRouter, "anthropic": Anthropic, "openai": OpenAI, "gemini": Gemini,
+	} {
+		if _, err := list(context.Background(), c, first.URL+"/"+name, fakeKey); !errors.Is(err, ErrUnreachable) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if len(leaked) != 0 {
+		t.Fatalf("the other origin was called: %v", leaked)
+	}
+	if c.CheckRedirect != nil {
+		t.Fatal("the caller's client was changed")
+	}
+	if ms, err := OpenAI(context.Background(), c, first.URL+"/same", fakeKey); err != nil || ids(ms) != "m1" {
+		t.Fatalf("same origin: %s %v", ids(ms), err)
+	}
+}
+
 // Only "id<TAB>label" lines are read from a harness's own listing.
 func TestLines(t *testing.T) {
 	out := "Signed in as someone@example.com\n\ngemini-3.8-flash-medium\tGemini 3.8 Flash (Medium)\r\ngemini-4-argon-medium\tGemini 4 Argon\n" +

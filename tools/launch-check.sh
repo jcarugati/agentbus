@@ -21,9 +21,11 @@
 #
 # Everything goes in one scratch folder: the install (install.sh), the data
 # folder (its own AGENTBUS_HOME, never yours), the project folder and the
-# logs. Homebrew installs where Homebrew does, and the install stays. The check
-# stops what it started and checks that nothing of it still runs. It needs sh,
-# curl and tar; --real also needs claude on PATH.
+# logs. Homebrew installs where Homebrew does, and the install stays. Without
+# --real, up and its agents get a HOME of their own in it too, and stand-ins
+# for codex, agy and opencode, so no agent you have installed is ever asked
+# about your accounts. The check stops what it started and checks that nothing
+# of it still runs. It needs sh, curl and tar; --real also needs claude on PATH.
 #
 # The steps, each needing the one before:
 #   install   AgentBus is installed and prints its version (AGENTBUS_VERSION's, when set)
@@ -54,7 +56,7 @@ for a do
     --keep) keep=yes ;;
     --vm) vm=agentbus-dev; continue ;;
     --vm=*) vm=${a#--vm=}; continue ;;
-    -h | --help) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) say "launch-check: unknown flag $a (see --help)" >&2; exit 2 ;;
   esac
   set -- "$@" "$a"
@@ -73,6 +75,10 @@ if [ -n "$vm" ]; then
     "AGENTBUS_VERSION=${AGENTBUS_VERSION:-}" \
     "AGENTBUS_RELEASE_URL=${AGENTBUS_RELEASE_URL:-}" \
     sh -s -- "$@" < "$0"
+fi
+if [ "$install" = brew ] && [ "$(uname -s)" != Darwin ]; then
+  say "launch-check: --brew is macOS only" >&2
+  exit 2
 fi
 # limactl passes unset settings as empty ones; install.sh reads empty as unset
 # except for these two.
@@ -271,6 +277,12 @@ case "$prompt" in
 esac
 FAKE
   chmod 755 "$fake/claude"
+  # The other agents up looks for: logged in nowhere, so a real install
+  # further on PATH is never asked about its account.
+  for t in codex agy opencode; do
+    printf '#!/bin/sh\nexit 1\n' > "$fake/$t"
+    chmod 755 "$fake/$t"
+  done
 }
 
 step_install() {
@@ -310,6 +322,12 @@ step_up() {
   if [ "$real" = no ]; then
     write_fake
     path="$fake:$PATH"
+    # Your home is not read either: a home of the check's own, for up, its
+    # runner and the fakes, and for curl from here on.
+    export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/.config" XDG_DATA_HOME="$tmp/home/.local/share" \
+      XDG_STATE_HOME="$tmp/home/.local/state" XDG_CACHE_HOME="$tmp/home/.cache" \
+      CODEX_HOME="$tmp/home/.codex" CLAUDE_CONFIG_DIR="$tmp/home/.claude"
+    mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME" "$CODEX_HOME" "$CLAUDE_CONFIG_DIR"
   fi
   # Without ANTHROPIC_BASE_URL: an agent's session that runs this check sets
   # it to its own gateway, and agentbus then refuses every claude turn.

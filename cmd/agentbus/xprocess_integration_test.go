@@ -41,8 +41,8 @@ import (
 
 // agentbusBinary builds the real agentbus binary once per test run and returns
 // its path. The build is a couple of seconds; sync.Once shares it across every
-// cross-process test. The temp folder is left for the OS to clean: a test run
-// cannot remove it until every test that may still spawn from it is done.
+// cross-process test. Its folder is in runIsolated's, removed once every test
+// that may spawn from it is done.
 var (
 	xbinOnce sync.Once
 	xbinPath string
@@ -52,7 +52,7 @@ var (
 func agentbusBinary(t *testing.T) string {
 	t.Helper()
 	xbinOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "agentbus-xproc-bin-")
+		dir, err := os.MkdirTemp(testRoot, "agentbus-xproc-bin-")
 		if err != nil {
 			xbinErr = err
 			return

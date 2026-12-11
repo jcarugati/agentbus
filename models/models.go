@@ -123,7 +123,7 @@ func get(ctx context.Context, c *http.Client, u string, set func(http.Header), v
 	}
 	req.Header.Set("Accept", "application/json")
 	set(req.Header)
-	resp, err := c.Do(req)
+	resp, err := sameOrigin(c).Do(req)
 	if err != nil {
 		return ErrUnreachable
 	}
@@ -139,6 +139,29 @@ func get(ctx context.Context, c *http.Client, u string, set func(http.Header), v
 		return ErrUnreadable
 	}
 	return nil
+}
+
+// sameOrigin is a copy of c that follows a redirect only to the scheme and
+// host of the first request, so a key header never reaches another origin.
+// Go strips Authorization only on a redirect to a host that is not the same
+// domain or a subdomain of it, and never a vendor's own key header
+// (X-Api-Key, X-Goog-Api-Key). A redirect it refuses ends with that reply,
+// which get reads as ErrUnreachable. c itself is left as it was.
+func sameOrigin(c *http.Client) *http.Client {
+	cc := *c
+	cc.CheckRedirect = func(r *http.Request, via []*http.Request) error {
+		if r.URL.Scheme != via[0].URL.Scheme || r.URL.Host != via[0].URL.Host {
+			return http.ErrUseLastResponse
+		}
+		if c.CheckRedirect != nil {
+			return c.CheckRedirect(r, via)
+		}
+		if len(via) >= 10 { // Go's own limit, when c has no policy of its own
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}
+	return &cc
 }
 
 // OpenRouter lists OpenRouter's models, base such as

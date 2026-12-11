@@ -89,7 +89,7 @@ jobs:
           esac
 
   # Everything that runs code runs here, with no secret and read access only:
-  # the cockpit's npm install scripts, the tools' containers, goreleaser.
+  # the cockpit's npm build, the tools' containers, goreleaser.
   build:
     name: Build
     needs: tag
