@@ -139,6 +139,8 @@ func TestOrigin(t *testing.T) {
 		{"https://api.example/v1/models", "HTTPS://API.Example/v1", true},
 		{"http://127.0.0.1/a", "http://127.0.0.1:80/b", true},
 		{"https://[::1]/a", "https://[::1]:443/b", true},
+		{"https://[FE80::1%25eth0]/a", "https://[fe80::1%25eth0]:443/b", true},
+		{"https://[fe80::1%25eth0]/a", "https://[fe80::1%25ETH0]/a", false},
 		{"https://api.example/a", "http://api.example/a", false},
 		{"https://api.example/a", "https://api.example:8443/a", false},
 		{"https://api.example/a", "https://api.example.evil/a", false},

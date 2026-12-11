@@ -6,10 +6,10 @@
 #   tools/pack-cockpit.sh COMMIT        build it at that commit: its full 40-character id
 #   tools/pack-cockpit.sh --from DIR    copy DIR, a cockpit's dist folder you built yourself
 #
-# The tag build fetches the tag (refs/tags/TAG, never a branch of that name)
-# or the commit from COCKPIT_REPO (default the public repository; a local
-# checkout's path works too) into a temporary folder, runs npm ci and npm run
-# build there, and copies dist. It needs git and Node.js 20.19+ or 22.12+.
+# The tag build fetches the commit of exactly refs/tags/TAG (never a branch
+# of that name), or the commit given, from COCKPIT_REPO (default the public
+# repository; a local checkout's path works too) into a temporary folder,
+# runs npm ci and npm run build there, and copies dist. It needs git and Node.js 20.19+ or 22.12+.
 # npm run build runs the cockpit's own code with your environment: build
 # only a tag or commit you trust.
 #
@@ -61,18 +61,35 @@ case "$1" in
 	if [ -d "$repo" ]; then repo=$(cd "$repo" && pwd); fi
 	tmp=$(mktemp -d "${TMPDIR:-/tmp}/agentbus-cockpit.XXXXXX")
 	trap 'rm -rf "$tmp"' EXIT
+	# Git works on $tmp/cockpit only, whatever repository the caller is in.
+	unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 	# Only the ref is printed: COCKPIT_REPO may hold a credential.
 	echo "pack-cockpit: building the cockpit at $1"
-	want=refs/tags/$1
-	if is_commit "$1"; then want=$1; fi
+	if is_commit "$1"; then
+		want=$1
+	else
+		# The commit of exactly refs/tags/TAG: its peeled line (^{}) when the
+		# tag is annotated, else its own.
+		refs=$(git ls-remote "$repo" "refs/tags/$1" "refs/tags/$1^{}")
+		want=$(printf '%s\n' "$refs" | awk -v r="refs/tags/$1^{}" '$2 == r { print $1 }')
+		[ -n "$want" ] || want=$(printf '%s\n' "$refs" | awk -v r="refs/tags/$1" '$2 == r { print $1 }')
+		if ! is_commit "$want"; then
+			echo "pack-cockpit: the cockpit has no tag $1" >&2
+			exit 1
+		fi
+	fi
+	if [ -n "$pin" ] && [ "$want" != "$pin" ]; then
+		echo "pack-cockpit: $1 is commit $want, not COCKPIT_COMMIT $pin" >&2
+		exit 1
+	fi
 	git -c init.defaultBranch=main init --quiet "$tmp/cockpit"
 	git -C "$tmp/cockpit" fetch --quiet --depth 1 "$repo" "$want"
 	head=$(git -C "$tmp/cockpit" rev-parse --verify --quiet 'FETCH_HEAD^{commit}')
-	if [ -n "$pin" ] && [ "$head" != "$pin" ]; then
-		echo "pack-cockpit: $1 is commit $head, not COCKPIT_COMMIT $pin" >&2
+	if [ "$head" != "$want" ]; then
+		echo "pack-cockpit: fetched commit $head, not $want" >&2
 		exit 1
 	fi
-	git -C "$tmp/cockpit" -c advice.detachedHead=false checkout --quiet --detach "$head"
+	git -C "$tmp/cockpit" -c advice.detachedHead=false checkout --quiet --detach FETCH_HEAD
 	echo "pack-cockpit: commit $head"
 	# The dependencies' install scripts run only when asked: npm run build
 	# below is the one script the build needs.

@@ -46,7 +46,9 @@ func TestOpenCodeTurnNeverAttaches(t *testing.T) {
 	}
 	env := []string{"HOME=" + home, "XDG_STATE_HOME=" + state, "XDG_DATA_HOME=" + home,
 		"XDG_CONFIG_HOME=" + home, "XDG_CACHE_HOME=" + home, "PWD=" + proj}
-	for _, k := range []string{"PATH", "TMPDIR", "TERM", "LANG", "USER", "SHELL", "TZ"} {
+	// AGENTBUS_TURN and AGENTBUS_WORKSPACE: the process tags (proctag) of a
+	// turn that runs the tests, so its end still stops opencode.
+	for _, k := range []string{"PATH", "TMPDIR", "TERM", "LANG", "USER", "SHELL", "TZ", "AGENTBUS_TURN", "AGENTBUS_WORKSPACE"} {
 		if v, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+v)
 		}

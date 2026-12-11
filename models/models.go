@@ -166,15 +166,30 @@ func sameOrigin(c *http.Client) *http.Client {
 	return &cc
 }
 
-// origin is u's scheme, host and port, in lower case and with the scheme's
-// default port when u names none: https://API.example is
-// https://api.example:443.
+// origin is u's scheme, host and port, with the scheme's default port when
+// u names none: https://API.example is https://api.example:443. Only ASCII
+// letters are folded, and an IPv6 zone (after %) is kept as it is.
 func origin(u *url.URL) string {
-	scheme, port := strings.ToLower(u.Scheme), u.Port()
+	scheme, port := asciiLower(u.Scheme), u.Port()
 	if port == "" {
 		port = map[string]string{"http": "80", "https": "443"}[scheme]
 	}
-	return scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+	host, zone, ok := strings.Cut(u.Hostname(), "%")
+	host = asciiLower(host)
+	if ok {
+		host += "%" + zone
+	}
+	return scheme + "://" + net.JoinHostPort(host, port)
+}
+
+// asciiLower is s with A to Z made a to z, and nothing else changed.
+func asciiLower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s)
 }
 
 // OpenRouter lists OpenRouter's models, base such as

@@ -62,7 +62,7 @@ func toolsEnginePolicy(t *testing.T, d string, walls *[]Wall, policy string) (*E
 	var mu sync.Mutex
 	e, err := New(Config{Store: st, BaseURL: "http://127.0.0.1:1", Settings: settings.NewFiles(filepath.Dir(path)),
 		Wire: func(string, string, Access) (Launch, error) {
-			return Launch{Path: agent, Env: append(os.Environ(), "D="+d)}, nil
+			return Launch{Path: agent, Env: append(runnerEnv(), "D="+d)}, nil
 		},
 		Wall: func(w Wall, argv []string) ([]string, string, error) {
 			mu.Lock()
@@ -79,6 +79,20 @@ func toolsEnginePolicy(t *testing.T, d string, walls *[]Wall, policy string) (*E
 	}
 	t.Cleanup(func() { e.StopAll(); st.Close() })
 	return e, data
+}
+
+// runnerEnv is the runner's environment a toolsEngine turn starts from: the
+// AGENTBUS_ variables the test set and what the script needs, never the rest
+// of the developer's (an exported token would be written to $D/env).
+func runnerEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "AGENTBUS_") || slices.Contains([]string{"PATH", "HOME", "TMPDIR", "LANG", "USER"}, k) {
+			env = append(env, kv)
+		}
+	}
+	return env
 }
 
 // testTurnKey and testAPIURL stand in for the token and address control hands

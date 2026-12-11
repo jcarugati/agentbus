@@ -59,10 +59,13 @@ What each command runs, and what it can see:
 
 Run the two scripts only on code you trust, pinned (below), or in a VM or container.
 
-The tests keep only a short list of your environment variables (no tokens, no proxies), run with
-a `HOME` of their own, and get stand-ins for any `claude`, `codex`, `agy` or `opencode` you have
-installed, so they never ask a real agent about your accounts. The one test that runs a real
-`opencode` runs only with `AGENTBUS_TEST_LIVE_OPENCODE=1`, in a home of its own.
+The tests of `cmd/agentbus`, which start services, runners and agents, keep only a short list of
+your environment variables (no tokens, no proxies), run with a `HOME` of their own, and get
+stand-ins for any `claude`, `codex`, `agy` or `opencode` you have installed, so they never ask a
+real agent about your accounts. The one test that runs a real `opencode` (`harness`) runs only
+with `AGENTBUS_TEST_LIVE_OPENCODE=1`, in a home of its own. Tests of other packages run with your
+environment and home; some run `git`, which reads your `~/.gitconfig`. To keep those off your
+home too, run the gate with a scratch `HOME` or in a VM.
 
 The launch check puts stand-ins for `codex`, `agy` and `opencode` first on `up`'s PATH, with
 `--real` too, so it runs no agent but `claude`. To install your own build instead of GitHub's,

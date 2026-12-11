@@ -215,7 +215,7 @@ run_turn() {
 #                             --mcp-config file names, with the token in that
 #                             file, and fails when it cannot
 write_fake() {
-  cat > "$fake/claude" <<'FAKE' || return 1
+  cat > "$fake/claude" <<'FAKE'
 #!/bin/sh
 case "${1:-}" in
   --version) echo "2.1.332 (Claude Code)"; exit 0 ;;
@@ -276,7 +276,8 @@ case "$prompt" in
   *) result "nothing to do" ;;
 esac
 FAKE
-  chmod 755 "$fake/claude"
+  rc=$?
+  [ "$rc" -eq 0 ] && chmod 755 "$fake/claude"
 }
 
 # write_standins: the other agents up looks for, logged in nowhere, so a real

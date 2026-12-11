@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/staysup/agentbus/proctag"
+	"github.com/staysup/agentbus/racetest"
 )
 
 // testRoot is the folder runIsolated made for this test process: the
@@ -62,15 +63,14 @@ func runIsolated(m *testing.M) int {
 // keptEnv says the tests keep variable k of the environment they were
 // started in: what Go, the OS and the tests' own switches need, and the
 // process tags of a turn that runs the tests (proctag), so its end still
-// stops what they started. Every test sets the rest it needs itself.
+// stops what they started. Go's are named one by one: GOPROXY, GOAUTH and
+// the like can hold a credential. Every test sets the rest it needs itself.
 func keptEnv(k string) bool {
 	switch k {
 	case "PATH", "TMPDIR", "TERM", "LANG", "USER", "LOGNAME", "SHELL", "TZ", "CI", "CC", "CXX",
-		"XDG_RUNTIME_DIR", "SYSTEMROOT", "COMSPEC", proctag.Turn, proctag.Workspace:
+		"XDG_RUNTIME_DIR", "SYSTEMROOT", "COMSPEC", proctag.Turn, proctag.Workspace,
+		"GOPATH", "GOMODCACHE", "GOCACHE", "GOENV", "GOROOT", "GOOS", "GOARCH", "GOTOOLCHAIN", racetest.Var:
 		return true
-	}
-	if strings.HasPrefix(k, "GO") {
-		return !strings.HasPrefix(k, "GOOGLE")
 	}
 	for _, p := range []string{"LC_", "CGO_", "PKG_CONFIG", "AGENTBUS_TEST_", "AGENTBUS_WALL_", "ABTEST_"} {
 		if strings.HasPrefix(k, p) {

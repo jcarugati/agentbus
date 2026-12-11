@@ -80,9 +80,9 @@ entry, and run the tests: `api/docs_test.go` checks that `/docs` serves the file
 - What: decodes zstd request bodies (`Content-Encoding: zstd`, as codex sends them) in the gateway
   (`gateway/gateway.go`, its `zstd` package only).
 - Source: https://github.com/klauspost/compress
-- License: BSD 3-Clause, Copyright (c) 2012 The Go Authors and (c) 2019 Klaus Post. Its `zstd`
-  carries `zstd/internal/xxhash`, MIT, Copyright (c) 2016 Caleb Spare. Its Apache 2.0 part
-  (`gzhttp`) is not used.
+- License: BSD 3-Clause, Copyright (c) 2012 The Go Authors and (c) 2019 Klaus Post.
+- It brings, also in the binary: `zstd/internal/xxhash` (MIT, Copyright (c) 2016 Caleb Spare).
+  Its Apache 2.0 part, `gzhttp`, is not used.
 
 ## Used only by tests
 
