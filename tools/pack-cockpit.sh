@@ -6,9 +6,12 @@
 #   tools/pack-cockpit.sh COMMIT        build it at that commit: its full 40-character id
 #   tools/pack-cockpit.sh --from DIR    copy DIR, a cockpit's dist folder you built yourself
 #
-# The tag build clones COCKPIT_REPO (default the public repository; a local
+# The tag build fetches the tag (refs/tags/TAG, never a branch of that name)
+# or the commit from COCKPIT_REPO (default the public repository; a local
 # checkout's path works too) into a temporary folder, runs npm ci and npm run
 # build there, and copies dist. It needs git and Node.js 20.19+ or 22.12+.
+# npm run build runs the cockpit's own code with your environment: build
+# only a tag or commit you trust.
 #
 #   COCKPIT_COMMIT=ID       the commit the tag must be: any other fails the build
 #   COCKPIT_ALLOW_SCRIPTS=1 let npm ci run the dependencies' install scripts;
@@ -58,19 +61,18 @@ case "$1" in
 	if [ -d "$repo" ]; then repo=$(cd "$repo" && pwd); fi
 	tmp=$(mktemp -d "${TMPDIR:-/tmp}/agentbus-cockpit.XXXXXX")
 	trap 'rm -rf "$tmp"' EXIT
-	echo "pack-cockpit: building the cockpit at $1 from $repo"
-	if is_commit "$1"; then
-		git -c init.defaultBranch=main init --quiet "$tmp/cockpit"
-		git -C "$tmp/cockpit" fetch --quiet --depth 1 "$repo" "$1"
-		git -C "$tmp/cockpit" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
-	else
-		git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$1" "$repo" "$tmp/cockpit"
-	fi
-	head=$(git -C "$tmp/cockpit" rev-parse HEAD)
+	# Only the ref is printed: COCKPIT_REPO may hold a credential.
+	echo "pack-cockpit: building the cockpit at $1"
+	want=refs/tags/$1
+	if is_commit "$1"; then want=$1; fi
+	git -c init.defaultBranch=main init --quiet "$tmp/cockpit"
+	git -C "$tmp/cockpit" fetch --quiet --depth 1 "$repo" "$want"
+	head=$(git -C "$tmp/cockpit" rev-parse --verify --quiet 'FETCH_HEAD^{commit}')
 	if [ -n "$pin" ] && [ "$head" != "$pin" ]; then
 		echo "pack-cockpit: $1 is commit $head, not COCKPIT_COMMIT $pin" >&2
 		exit 1
 	fi
+	git -C "$tmp/cockpit" -c advice.detachedHead=false checkout --quiet --detach "$head"
 	echo "pack-cockpit: commit $head"
 	# The dependencies' install scripts run only when asked: npm run build
 	# below is the one script the build needs.

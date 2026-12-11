@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -141,8 +142,9 @@ func get(ctx context.Context, c *http.Client, u string, set func(http.Header), v
 	return nil
 }
 
-// sameOrigin is a copy of c that follows a redirect only to the scheme and
-// host of the first request, so a key header never reaches another origin.
+// sameOrigin is a copy of c that follows a redirect only to the origin
+// (scheme, host and port) of the first request, so a key header never
+// reaches another origin.
 // Go strips Authorization only on a redirect to a host that is not the same
 // domain or a subdomain of it, and never a vendor's own key header
 // (X-Api-Key, X-Goog-Api-Key). A redirect it refuses ends with that reply,
@@ -150,7 +152,7 @@ func get(ctx context.Context, c *http.Client, u string, set func(http.Header), v
 func sameOrigin(c *http.Client) *http.Client {
 	cc := *c
 	cc.CheckRedirect = func(r *http.Request, via []*http.Request) error {
-		if r.URL.Scheme != via[0].URL.Scheme || r.URL.Host != via[0].URL.Host {
+		if origin(r.URL) != origin(via[0].URL) {
 			return http.ErrUseLastResponse
 		}
 		if c.CheckRedirect != nil {
@@ -162,6 +164,17 @@ func sameOrigin(c *http.Client) *http.Client {
 		return nil
 	}
 	return &cc
+}
+
+// origin is u's scheme, host and port, in lower case and with the scheme's
+// default port when u names none: https://API.example is
+// https://api.example:443.
+func origin(u *url.URL) string {
+	scheme, port := strings.ToLower(u.Scheme), u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[scheme]
+	}
+	return scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 
 // OpenRouter lists OpenRouter's models, base such as

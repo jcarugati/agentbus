@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -124,6 +125,37 @@ func TestRedirectKeepsKeysInOrigin(t *testing.T) {
 	}
 	if ms, err := OpenAI(context.Background(), c, first.URL+"/same", fakeKey); err != nil || ids(ms) != "m1" {
 		t.Fatalf("same origin: %s %v", ids(ms), err)
+	}
+}
+
+// One origin is one scheme, host and port, whatever their case and whether
+// the default port is written.
+func TestOrigin(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		same bool
+	}{
+		{"https://api.example/v1/models", "https://api.example:443/v1/models?after_id=x", true},
+		{"https://api.example/v1/models", "HTTPS://API.Example/v1", true},
+		{"http://127.0.0.1/a", "http://127.0.0.1:80/b", true},
+		{"https://[::1]/a", "https://[::1]:443/b", true},
+		{"https://api.example/a", "http://api.example/a", false},
+		{"https://api.example/a", "https://api.example:8443/a", false},
+		{"https://api.example/a", "https://api.example.evil/a", false},
+		{"https://api.example/a", "https://sub.api.example/a", false},
+		{"http://127.0.0.1:1/a", "http://127.0.0.1:2/a", false},
+	} {
+		a, err := url.Parse(c.a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := url.Parse(c.b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := origin(a) == origin(b); got != c.same {
+			t.Errorf("%s and %s: same origin %v, want %v", c.a, c.b, got, c.same)
+		}
 	}
 }
 

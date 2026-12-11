@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -28,8 +27,8 @@ import (
 // shows the stand-in would see a turn that did.
 //
 // It runs the opencode installed on PATH, so only when asked:
-// AGENTBUS_TEST_LIVE_OPENCODE=1. Even then it gets no vendor key from the
-// environment.
+// AGENTBUS_TEST_LIVE_OPENCODE=1. Even then it runs in a home of its own, with
+// only a few variables of the environment (no key, no OPENCODE_CONFIG_CONTENT).
 func TestOpenCodeTurnNeverAttaches(t *testing.T) {
 	if os.Getenv("AGENTBUS_TEST_LIVE_OPENCODE") != "1" {
 		t.Skip("runs the real opencode on PATH: set AGENTBUS_TEST_LIVE_OPENCODE=1 to run it")
@@ -38,10 +37,25 @@ func TestOpenCodeTurnNeverAttaches(t *testing.T) {
 	if err != nil {
 		t.Skip("opencode is not on PATH")
 	}
+	root := t.TempDir()
+	state, home, proj := filepath.Join(root, "state"), filepath.Join(root, "home"), filepath.Join(root, "proj")
+	for _, d := range []string{filepath.Join(state, "opencode"), home, proj} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := []string{"HOME=" + home, "XDG_STATE_HOME=" + state, "XDG_DATA_HOME=" + home,
+		"XDG_CONFIG_HOME=" + home, "XDG_CACHE_HOME=" + home, "PWD=" + proj}
+	for _, k := range []string{"PATH", "TMPDIR", "TERM", "LANG", "USER", "SHELL", "TZ"} {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	environ := func() []string { return slices.Clip(env) }
 	h, _ := Get("opencode")
 	// 1.x takes no --standalone and reads no service.json: it shows nothing
 	// about attaching, and no turn starts on it (#347).
-	if v := ProgramVersion(t.Context(), os.Environ, bin); TooOld(h.Info(), v) {
+	if v := ProgramVersion(t.Context(), environ, bin); TooOld(h.Info(), v) {
 		t.Skipf("opencode on PATH is %s, and a turn needs %s", v, h.Info().Product)
 	}
 	var calls atomic.Int64
@@ -50,13 +64,6 @@ func TestOpenCodeTurnNeverAttaches(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	t.Cleanup(srv.Close)
-	root := t.TempDir()
-	state, home, proj := filepath.Join(root, "state"), filepath.Join(root, "home"), filepath.Join(root, "proj")
-	for _, d := range []string{filepath.Join(state, "opencode"), home, proj} {
-		if err := os.MkdirAll(d, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
 	reg := fmt.Sprintf(`{"id":"standin","version":"2.1.1","url":%q,"pid":%d}`, srv.URL, os.Getpid())
 	if err := os.WriteFile(filepath.Join(state, "opencode", "service.json"), []byte(reg), 0o600); err != nil {
 		t.Fatal(err)
@@ -66,12 +73,7 @@ func TestOpenCodeTurnNeverAttaches(t *testing.T) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, bin, args...)
 		cmd.Dir = proj
-		env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
-			k, _, _ := strings.Cut(kv, "=")
-			return strings.HasSuffix(k, "_KEY") || strings.HasSuffix(k, "_TOKEN") || strings.Contains(k, "SECRET")
-		})
-		cmd.Env = append(env, "HOME="+home, "XDG_STATE_HOME="+state, "XDG_DATA_HOME="+home,
-			"XDG_CONFIG_HOME="+home, "XDG_CACHE_HOME="+home, "PWD="+proj)
+		cmd.Env = environ()
 		cmd.WaitDelay = 3 * time.Second
 		_ = cmd.Run()
 	}

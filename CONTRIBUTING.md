@@ -48,28 +48,33 @@ test with `-race`, and the build. Tests that start a child process or wait on re
 
 ## Safety and isolation
 
-What each command reaches:
+What each command runs, and what it can see:
 
-| Command | Runs | Your accounts |
+| Command | Runs code from | With your environment and home |
 |---|---|---|
-| `go build`, `make test`, `make gate` | this checkout (Go may fetch modules) | none |
-| `tools/pack-cockpit.sh TAG` | the cockpit's code from GitHub and its npm packages | none |
-| `tools/launch-check.sh` | install.sh and the release from GitHub | none |
-| `tools/launch-check.sh --real` | the same | Claude Code's login |
+| `go build`, `make test`, `make gate` | this checkout (Go may fetch modules) | Go only; the tests get neither (below) |
+| `tools/pack-cockpit.sh TAG` | the cockpit repository at TAG and its npm packages | yes: `npm run build` runs the cockpit's code with your `~/.npmrc` and exported tokens |
+| `tools/launch-check.sh` | install.sh from GitHub `main` and the release it installs | yes for install.sh; then `agentbus up` runs in a scratch `HOME` |
+| `tools/launch-check.sh --real` | the same | yes, and Claude Code's login |
 
-The tests run with a `HOME` of their own and stand-ins for any `claude`, `codex`, `agy` or
-`opencode` you have installed, so they never ask a real agent about your accounts. The one test
-that runs a real `opencode` runs only with `AGENTBUS_TEST_LIVE_OPENCODE=1`.
+Run the two scripts only on code you trust, pinned (below), or in a VM or container.
 
-Without `--real`, the launch check also runs `agentbus up` in a `HOME` of its own. To keep it off
-the network, point it at your own build (below: `AGENTBUS_INSTALL_SH` and
-`AGENTBUS_RELEASE_URL`). To keep it off your machine, run it in a Lima VM that mounts nothing of
-yours (`limactl create --name agentbus-dev --set '.mounts = []' template://default`, then
-`--vm`); copy a local build in with `limactl copy` and name its paths inside the VM.
+The tests keep only a short list of your environment variables (no tokens, no proxies), run with
+a `HOME` of their own, and get stand-ins for any `claude`, `codex`, `agy` or `opencode` you have
+installed, so they never ask a real agent about your accounts. The one test that runs a real
+`opencode` runs only with `AGENTBUS_TEST_LIVE_OPENCODE=1`, in a home of its own.
 
-`tools/pack-cockpit.sh` runs `npm ci --ignore-scripts`; `COCKPIT_ALLOW_SCRIPTS=1` lets the
-packages' install scripts run. Pin the cockpit with `COCKPIT_COMMIT=<40-character id>` beside a
-tag, or pass the commit id itself, or build it yourself and use `--from DIR`.
+The launch check puts stand-ins for `codex`, `agy` and `opencode` first on `up`'s PATH, with
+`--real` too, so it runs no agent but `claude`. To install your own build instead of GitHub's,
+set `AGENTBUS_INSTALL_SH` and `AGENTBUS_RELEASE_URL` (below). To keep it off your machine, run it
+in a Lima VM that mounts nothing of yours (`limactl create --name agentbus-dev --set
+'.mounts = []' template://default`, then `--vm`); copy a local build in with `limactl copy` and
+name its paths inside the VM.
+
+`tools/pack-cockpit.sh` fetches the tag itself (never a branch of that name) and runs
+`npm ci --ignore-scripts`; `COCKPIT_ALLOW_SCRIPTS=1` lets the packages' install scripts run. Pin
+the cockpit with `COCKPIT_COMMIT=<40-character id>` beside a tag, or pass the commit id itself,
+or build it yourself and use `--from DIR`.
 
 ## Launch check
 
