@@ -53,11 +53,10 @@ func TestOpenCodeTurnNeverAttaches(t *testing.T) {
 			env = append(env, k+"="+v)
 		}
 	}
-	environ := func() []string { return slices.Clip(env) }
 	h, _ := Get("opencode")
 	// 1.x takes no --standalone and reads no service.json: it shows nothing
 	// about attaching, and no turn starts on it (#347).
-	if v := ProgramVersion(t.Context(), environ, bin); TooOld(h.Info(), v) {
+	if v := ProgramVersion(t.Context(), func() []string { return env }, bin); TooOld(h.Info(), v) {
 		t.Skipf("opencode on PATH is %s, and a turn needs %s", v, h.Info().Product)
 	}
 	var calls atomic.Int64
@@ -75,7 +74,7 @@ func TestOpenCodeTurnNeverAttaches(t *testing.T) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, bin, args...)
 		cmd.Dir = proj
-		cmd.Env = environ()
+		cmd.Env = env
 		cmd.WaitDelay = 3 * time.Second
 		_ = cmd.Run()
 	}

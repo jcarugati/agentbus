@@ -22,7 +22,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -142,13 +141,8 @@ func get(ctx context.Context, c *http.Client, u string, set func(http.Header), v
 	return nil
 }
 
-// sameOrigin is a copy of c that follows a redirect only to the origin
-// (scheme, host and port) of the first request, so a key header never
-// reaches another origin.
-// Go strips Authorization only on a redirect to a host that is not the same
-// domain or a subdomain of it, and never a vendor's own key header
-// (X-Api-Key, X-Goog-Api-Key). A redirect it refuses ends with that reply,
-// which get reads as ErrUnreachable. c itself is left as it was.
+// Go's default redirect policy can forward vendor key headers to another
+// origin. Restrict this request without changing the caller's client.
 func sameOrigin(c *http.Client) *http.Client {
 	cc := *c
 	cc.CheckRedirect = func(r *http.Request, via []*http.Request) error {
@@ -166,23 +160,18 @@ func sameOrigin(c *http.Client) *http.Client {
 	return &cc
 }
 
-// origin is u's scheme, host and port, with the scheme's default port when
-// u names none: https://API.example is https://api.example:443. Only ASCII
-// letters are folded, and an IPv6 zone (after %) is kept as it is.
-func origin(u *url.URL) string {
+type modelOrigin struct{ scheme, host, zone, port string }
+
+// Fold only ASCII, not Unicode lookalikes or case-sensitive IPv6 zones.
+func origin(u *url.URL) modelOrigin {
 	scheme, port := asciiLower(u.Scheme), u.Port()
 	if port == "" {
 		port = map[string]string{"http": "80", "https": "443"}[scheme]
 	}
-	host, zone, ok := strings.Cut(u.Hostname(), "%")
-	host = asciiLower(host)
-	if ok {
-		host += "%" + zone
-	}
-	return scheme + "://" + net.JoinHostPort(host, port)
+	host, zone, _ := strings.Cut(u.Hostname(), "%")
+	return modelOrigin{scheme, asciiLower(host), zone, port}
 }
 
-// asciiLower is s with A to Z made a to z, and nothing else changed.
 func asciiLower(s string) string {
 	return strings.Map(func(r rune) rune {
 		if 'A' <= r && r <= 'Z' {

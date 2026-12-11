@@ -90,10 +90,8 @@ func TestErrorsAreFixedWords(t *testing.T) {
 // header reaches it, and the caller's client is left as it was. A redirect
 // within the origin is followed.
 func TestRedirectKeepsKeysInOrigin(t *testing.T) {
-	var leaked []string
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		leaked = append(leaked, r.URL.Path+" auth="+r.Header.Get("Authorization")+" x-api-key="+r.Header.Get("X-Api-Key")+" x-goog-api-key="+r.Header.Get("X-Goog-Api-Key"))
-		w.Write([]byte(`{"data":[],"models":[]}`))
+		t.Errorf("unexpected cross-origin request to %s", r.URL.Path)
 	}))
 	t.Cleanup(other.Close)
 	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -117,9 +115,6 @@ func TestRedirectKeepsKeysInOrigin(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	if len(leaked) != 0 {
-		t.Fatalf("the other origin was called: %v", leaked)
-	}
 	if c.CheckRedirect != nil {
 		t.Fatal("the caller's client was changed")
 	}
@@ -141,6 +136,7 @@ func TestOrigin(t *testing.T) {
 		{"https://[::1]/a", "https://[::1]:443/b", true},
 		{"https://[FE80::1%25eth0]/a", "https://[fe80::1%25eth0]:443/b", true},
 		{"https://[fe80::1%25eth0]/a", "https://[fe80::1%25ETH0]/a", false},
+		{"https://api.example/a", "https://ap\u0130.example/a", false},
 		{"https://api.example/a", "http://api.example/a", false},
 		{"https://api.example/a", "https://api.example:8443/a", false},
 		{"https://api.example/a", "https://api.example.evil/a", false},

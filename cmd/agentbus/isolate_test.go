@@ -8,24 +8,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/staysup/agentbus/harness"
 	"github.com/staysup/agentbus/proctag"
 	"github.com/staysup/agentbus/racetest"
 )
 
-// testRoot is the folder runIsolated made for this test process: the
-// tests' HOME and stand-ins are in it, and it goes when the tests end.
+// testRoot also holds the shared integration binary until all tests finish.
 var testRoot string
 
-// runIsolated runs m as on a machine of its own, so no test, and no
-// service, runner or agent a test starts, reads the person's own home or
-// credentials, or asks a real agent CLI about their accounts (agy usage
-// --json, codex login status, claude auth status). The environment keeps
-// only what keptEnv names, so no exported token or proxy reaches a test or
-// what it starts (the fake agent writes its whole environment to a report).
-// HOME is a new folder, and the XDG and agent config folders follow it, as
-// on CI. An agent CLI installed here is shadowed on PATH by a stand-in that
-// is logged in nowhere; one that is not installed stays missing. A test's
-// own fakes (fakeAgentDir) go first on PATH and still win.
+// Fake agents record their environment. Give them a clean home and shadow
+// installed CLIs so account probes cannot reach the developer's agents.
 func runIsolated(m *testing.M) int {
 	dir, err := os.MkdirTemp("", "agentbus-test-")
 	if err != nil {
@@ -41,11 +33,12 @@ func runIsolated(m *testing.M) int {
 			return 1
 		}
 	}
-	for _, name := range []string{"claude", "codex", "agy", "opencode"} {
-		if _, err := exec.LookPath(name); err != nil {
+	for _, h := range harness.All() {
+		info := h.Info()
+		if _, err := exec.LookPath(info.Name); err != nil || info.Program != "" {
 			continue
 		}
-		if err := os.WriteFile(filepath.Join(stubs, name), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		if err := os.WriteFile(filepath.Join(stubs, info.Name), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 			fmt.Fprintln(os.Stderr, "isolating the tests:", err)
 			return 1
 		}
@@ -60,22 +53,21 @@ func runIsolated(m *testing.M) int {
 	return m.Run()
 }
 
-// keptEnv says the tests keep variable k of the environment they were
-// started in: what Go, the OS and the tests' own switches need, and the
-// process tags of a turn that runs the tests (proctag), so its end still
-// stops what they started. Go's are named one by one: GOPROXY, GOAUTH and
-// the like can hold a credential. Every test sets the rest it needs itself.
+// Name Go settings individually: GOPROXY and GOAUTH can contain credentials.
 func keptEnv(k string) bool {
 	switch k {
-	case "PATH", "TMPDIR", "TERM", "LANG", "USER", "LOGNAME", "SHELL", "TZ", "CI", "CC", "CXX",
+	case "PATH", "TMPDIR", "TERM", "LANG", "USER", "LOGNAME", "SHELL", "TZ", "CI", "CC", "CXX", "PKG_CONFIG",
 		"XDG_RUNTIME_DIR", "SYSTEMROOT", "COMSPEC", proctag.Turn, proctag.Workspace,
-		"GOPATH", "GOMODCACHE", "GOCACHE", "GOENV", "GOROOT", "GOOS", "GOARCH", "GOTOOLCHAIN", racetest.Var:
+		"GOPATH", "GOMODCACHE", "GOCACHE", "GOROOT", "GOOS", "GOARCH", "GOTOOLCHAIN", racetest.Var:
 		return true
 	}
-	for _, p := range []string{"LC_", "CGO_", "PKG_CONFIG", "AGENTBUS_TEST_", "AGENTBUS_WALL_", "ABTEST_"} {
-		if strings.HasPrefix(k, p) {
-			return true
+	return strings.HasPrefix(k, "LC_") || strings.HasPrefix(k, "CGO_") || strings.HasPrefix(k, "PKG_CONFIG_")
+}
+
+func TestKeptEnv(t *testing.T) {
+	for _, k := range []string{"GH_TOKEN", "GOENV", "GOPROXY", "AGENTBUS_TEST_TOKEN", "HTTP_PROXY", "CODEX_HOME"} {
+		if keptEnv(k) {
+			t.Errorf("tests inherit %s", k)
 		}
 	}
-	return false
 }

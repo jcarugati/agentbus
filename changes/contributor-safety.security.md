@@ -1,3 +1,3 @@
-- **Contributing is safer**: tests, and the launch check without `--real`, run
-  in a home of their own; the cockpit build runs no npm install scripts; and a
-  model list never follows a redirect to another host with your key.
+- Model lists refuse cross-origin redirects. `cmd/agentbus` tests and fake
+  launch sessions use a scratch home. Cockpit builds skip npm install scripts
+  by default.

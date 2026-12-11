@@ -78,9 +78,9 @@ func TestMain(m *testing.M) {
 		os.Exit(4)
 	}
 	// The tests build agentbus with go (agentbusBinary): go keeps the
-	// caches and settings it has here once runIsolated moves HOME.
+	// cache paths, not the developer's Go configuration, when HOME moves.
 	goEnv := map[string]string{}
-	if out, err := exec.Command("go", "env", "-json", "GOPATH", "GOMODCACHE", "GOCACHE", "GOENV").Output(); err == nil {
+	if out, err := exec.Command("go", "env", "-json", "GOPATH", "GOMODCACHE", "GOCACHE").Output(); err == nil {
 		json.Unmarshal(out, &goEnv)
 	}
 	for k, v := range goEnv {

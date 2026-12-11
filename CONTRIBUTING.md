@@ -6,6 +6,16 @@ its own copy of your folder.
 
 Read `DESIGN_PRINCIPLES.md` before you design a change. Reviews check against it.
 
+## Safety and isolation
+
+Build and test only a checkout you trust. Go may fetch modules. Tests in `cmd/agentbus` use a
+scratch home, filter the environment and shadow installed agents. The live OpenCode test requires
+`AGENTBUS_TEST_LIVE_OPENCODE=1`. Other tests can read your environment and Git settings.
+
+For untrusted changes, use a disposable VM without credentials, forwarded agents or host mounts.
+For Lima, create `agentbus-dev` with `mounts: []`, start it and use `--vm` for the launch check.
+Copy local artifacts into the VM and use their guest paths.
+
 ## Build and run it
 
 You need Go 1.27.1 or later, and `claude`, `codex`, `agy` or `opencode` installed to run a real turn.
@@ -14,7 +24,7 @@ You need Go 1.27.1 or later, and `claude`, `codex`, `agy` or `opencode` installe
 go build ./cmd/agentbus && ./agentbus version
 ```
 
-Start it:
+Start it with your account and home. `up` can probe installed agent CLIs:
 
 ```sh
 ./agentbus up -open
@@ -23,6 +33,10 @@ Start it:
 A source build has no cockpit until you pack one (`tools/pack-cockpit.sh TAG` or
 `tools/pack-cockpit.sh --from DIR`, then `go build`). Without that, `up` prints how to get a
 release and serves the API; `-open` does not open a UI.
+
+To pin the cockpit, pass a full commit ID instead of `TAG` or set `COCKPIT_COMMIT` to verify a
+release tag. `npm ci` skips install scripts unless `COCKPIT_ALLOW_SCRIPTS=1`. The build still
+runs the fetched code with access to your environment and `~/.npmrc`.
 
 The Quickstart in [README.md](README.md) walks a first run from nothing to two vendors talking
 about the same work.
@@ -46,39 +60,6 @@ test with `-race`, and the build. Tests that start a child process or wait on re
 `integration` build tag and run only in the gate. Put a new test of that kind in a
 `*_integration_test.go` file.
 
-## Safety and isolation
-
-What each command runs, and what it can see:
-
-| Command | Runs code from | With your environment and home |
-|---|---|---|
-| `go build`, `make test`, `make gate` | this checkout (Go may fetch modules) | Go only; the tests get neither (below) |
-| `tools/pack-cockpit.sh TAG` | the cockpit repository at TAG and its npm packages | yes: `npm run build` runs the cockpit's code with your `~/.npmrc` and exported tokens |
-| `tools/launch-check.sh` | install.sh from GitHub `main` and the release it installs | yes for install.sh; then `agentbus up` runs in a scratch `HOME` |
-| `tools/launch-check.sh --real` | the same | yes, and Claude Code's login |
-
-Run the two scripts only on code you trust, pinned (below), or in a VM or container.
-
-The tests of `cmd/agentbus`, which start services, runners and agents, keep only a short list of
-your environment variables (no tokens, no proxies), run with a `HOME` of their own, and get
-stand-ins for any `claude`, `codex`, `agy` or `opencode` you have installed, so they never ask a
-real agent about your accounts. The one test that runs a real `opencode` (`harness`) runs only
-with `AGENTBUS_TEST_LIVE_OPENCODE=1`, in a home of its own. Tests of other packages run with your
-environment and home; some run `git`, which reads your `~/.gitconfig`. To keep those off your
-home too, run the gate with a scratch `HOME` or in a VM.
-
-The launch check puts stand-ins for `codex`, `agy` and `opencode` first on `up`'s PATH, with
-`--real` too, so it runs no agent but `claude`. To install your own build instead of GitHub's,
-set `AGENTBUS_INSTALL_SH` and `AGENTBUS_RELEASE_URL` (below). To keep it off your machine, run it
-in a Lima VM that mounts nothing of yours (`limactl create --name agentbus-dev --set
-'.mounts = []' template://default`, then `--vm`); copy a local build in with `limactl copy` and
-name its paths inside the VM.
-
-`tools/pack-cockpit.sh` fetches the tag itself (never a branch of that name) and runs
-`npm ci --ignore-scripts`; `COCKPIT_ALLOW_SCRIPTS=1` lets the packages' install scripts run. Pin
-the cockpit with `COCKPIT_COMMIT=<40-character id>` beside a tag, or pass the commit id itself,
-or build it yourself and use `--from DIR`.
-
 ## Launch check
 
 `tools/launch-check.sh` installs AgentBus as a person would, starts `agentbus up`, and drives a
@@ -86,8 +67,12 @@ first session through the public API: a Copy turn, a Sandbox turn under a rule t
 edits, a review of the Copy turn by a second agent, and an Apply. It prints one PASS or FAIL line
 per step and exits 0 only when every step passed.
 
+By default the check runs `install.sh` from GitHub `main` and a release binary with your
+environment. Without `--real`, `agentbus up` gets a scratch `HOME`. In both modes the check
+shadows other agent CLIs; `--real` uses your Claude login. See below for a local build.
+
 ```sh
-sh tools/launch-check.sh            # install.sh, from the latest GitHub release
+sh tools/launch-check.sh            # install.sh from main, latest GitHub release
 sh tools/launch-check.sh --brew     # Homebrew (staysup/tap), on macOS
 sh tools/launch-check.sh --vm       # the same, inside the running Lima VM agentbus-dev
 sh tools/launch-check.sh --real     # real agents: claude on your Claude subscription

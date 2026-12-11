@@ -107,11 +107,11 @@ why=
 # api METHOD PATH [BODY]: one call with up's token. Sets code and resp.
 api() {
   if [ $# -ge 3 ]; then
-    code=$(curl -q -sS --noproxy '*' -o "$tmp/resp" -w '%{http_code}' -X "$1" -H @"$tmp/auth" \
-      -H 'Content-Type: application/json' -H 'If-Match: *' --data-binary "$3" "$base$2" 2>>"$tmp/curl.log") || code=000
+    set -- -X "$1" "$base$2" -H 'Content-Type: application/json' -H 'If-Match: *' --data-binary "$3"
   else
-    code=$(curl -q -sS --noproxy '*' -o "$tmp/resp" -w '%{http_code}' -X "$1" -H @"$tmp/auth" "$base$2" 2>>"$tmp/curl.log") || code=000
+    set -- -X "$1" "$base$2"
   fi
+  code=$(curl -q -sS --noproxy '*' -o "$tmp/resp" -w '%{http_code}' -H @"$tmp/auth" "$@" 2>>"$tmp/curl.log") || code=000
   resp=$(cat "$tmp/resp" 2>/dev/null)
 }
 
@@ -215,7 +215,7 @@ run_turn() {
 #                             --mcp-config file names, with the token in that
 #                             file, and fails when it cannot
 write_fake() {
-  cat > "$fake/claude" <<'FAKE'
+  if ! cat > "$fake/claude" <<'FAKE'
 #!/bin/sh
 case "${1:-}" in
   --version) echo "2.1.332 (Claude Code)"; exit 0 ;;
@@ -276,8 +276,8 @@ case "$prompt" in
   *) result "nothing to do" ;;
 esac
 FAKE
-  rc=$?
-  [ "$rc" -eq 0 ] && chmod 755 "$fake/claude"
+  then return 1; fi
+  chmod 755 "$fake/claude"
 }
 
 # write_standins: the other agents up looks for, logged in nowhere, so a real
@@ -326,13 +326,10 @@ step_up() {
   path="$fake:$PATH"
   if [ "$real" = no ]; then
     write_fake || { why="could not write the fake claude in $fake"; return 1; }
-    # Your home is not read either: a home of the check's own, for up, its
-    # runner and the fakes, and for curl from here on.
-    unset CURL_HOME
-    export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/.config" XDG_DATA_HOME="$tmp/home/.local/share" \
-      XDG_STATE_HOME="$tmp/home/.local/state" XDG_CACHE_HOME="$tmp/home/.cache" \
-      CODEX_HOME="$tmp/home/.codex" CLAUDE_CONFIG_DIR="$tmp/home/.claude"
-    mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME" "$CODEX_HOME" "$CLAUDE_CONFIG_DIR"
+    # Let the CLIs use their defaults under the scratch home.
+    unset CURL_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME CODEX_HOME CLAUDE_CONFIG_DIR
+    export HOME="$tmp/home"
+    mkdir -p "$HOME" || { why="could not create $HOME"; return 1; }
   fi
   # Without ANTHROPIC_BASE_URL: an agent's session that runs this check sets
   # it to its own gateway, and agentbus then refuses every claude turn.
